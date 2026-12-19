@@ -103,7 +103,7 @@ export function Analysis() {
             label: "Content",
             value: tileNumber(result.contentLines),
             title: number(result.contentLines),
-            detail: "Documentation text",
+            detail: "Documentation and resources",
           },
           {
             label: "Tokens",

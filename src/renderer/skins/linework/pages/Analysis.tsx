@@ -54,6 +54,7 @@ const fileCols: Col<FileMetric>[] = [
   { key: "relativePath", label: "Path", value: (r) => r.relativePath, path: true },
   { key: "extension", label: "Extension", value: (r) => r.extension },
   { key: "language", label: "Language", value: (r) => r.language },
+  { key: "engine", label: "Engine", value: (r) => r.engine ?? "CodeLines" },
   { key: "category", label: "Category", value: (r) => categoryLabel(r.category) },
   { key: "bytes", label: "Bytes", value: (r) => r.bytes },
   { key: "tokens", label: "Tokens", value: (r) => r.tokens },
@@ -122,7 +123,7 @@ export function Analysis() {
           { id: "physical", label: "Physical lines", value: r.physicalLines, title: number(r.physicalLines) },
           { id: "code", label: "Code", value: r.codeLines, title: number(r.codeLines), tone: "success" },
           { id: "comments", label: "Comments", value: r.commentLines, title: number(r.commentLines) },
-          { id: "content", label: "Content", value: r.contentLines, title: number(r.contentLines), detail: "Documentation text" },
+          { id: "content", label: "Content", value: r.contentLines, title: number(r.contentLines), detail: "Documentation and resources" },
           { id: "tokens", label: "Tokens", value: r.totalTokens, title: number(r.totalTokens), tone: "accent" },
         ]}
       />

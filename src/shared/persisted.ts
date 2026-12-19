@@ -12,6 +12,7 @@ const categories = [
   "SourceCode",
   "Configuration",
   "DocumentationText",
+  "Resource",
 ] as const;
 const category = z.preprocess(
   (v) => (typeof v === "number" ? categories[v] : v),
@@ -26,6 +27,7 @@ const lines = {
   contentLines: n,
 };
 const file = z.object({
+  engine: z.enum(["Tokei","CodeLines","Fallback"]).optional(),
   projectName: z.string(),
   relativePath: z.string(),
   extension: z.string(),
@@ -42,6 +44,7 @@ export const storedSnapshot = z.object({
   projects: z.array(
     z.object({
       projectId: z.uuid(),
+      countingEngine: z.string().optional(),
       projectName: z.string(),
       rootPath: z.string(),
       files: z.array(file),
@@ -91,6 +94,8 @@ const language = z.object({
   contentLines: n,
 });
 const entry = z.object({
+  countingEngine: z.string().optional(),
+  fallbackFiles: n.int().optional(),
   projectId: z.uuid(),
   name: z.string(),
   rootPath: z.string(),

@@ -8,7 +8,7 @@ export const scopes = [
   "AllText",
 ] as const;
 export type Scope = (typeof scopes)[number];
-export type Category = "SourceCode" | "Configuration" | "DocumentationText";
+export type Category = "SourceCode" | "Configuration" | "DocumentationText" | "Resource";
 export const projectSchema = z.object({
   id: z.uuid(),
   name: z.string().trim().min(1).max(500),
@@ -72,6 +72,7 @@ export interface Lines {
   contentLines: number;
 }
 export interface FileMetric {
+  engine?: "Tokei" | "CodeLines" | "Fallback";
   projectName: string;
   relativePath: string;
   extension: string;
@@ -96,6 +97,7 @@ export interface CategoryMetric {
   codeOrContentLines: number;
 }
 export interface ProjectMetric {
+  countingEngine?: string;
   projectId: string;
   projectName: string;
   rootPath: string;
@@ -184,6 +186,8 @@ export interface Settings {
   updates: UpdateOptions;
 }
 export interface DailyEntry extends Omit<Lines, "mixedLines"> {
+  countingEngine?: string;
+  fallbackFiles?: number;
   projectId: string;
   name: string;
   rootPath: string;

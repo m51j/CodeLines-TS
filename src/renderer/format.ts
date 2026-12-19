@@ -26,6 +26,7 @@ export const categories: Category[] = [
   "SourceCode",
   "Configuration",
   "DocumentationText",
+  "Resource",
 ];
 export const categoryLabel = (c: Category | string) =>
   c === "SourceCode"

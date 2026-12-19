@@ -52,6 +52,7 @@ export const fileColumns: Column<FileMetric>[] = [
   col("relativePath", "Path", true),
   col("extension", "Extension"),
   col("language", "Language"),
+  { key: "engine", label: "Engine", value: (f) => f.engine ?? "CodeLines" },
   category(),
   col("bytes", "Bytes"),
   col("tokens", "Tokens"),

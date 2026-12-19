@@ -76,6 +76,8 @@ export function recordLines(
       scannedAt: now,
       scope,
       tokenizer,
+      countingEngine: engineName(p.countingEngine),
+      fallbackFiles: p.files.filter((f) => f.engine === "Fallback").length,
       files: p.fileCount,
       bytes: p.totalBytes,
       tokens: p.totalTokens,
@@ -223,10 +225,15 @@ export function dailyAi(
     costPartial: rows.some((p) => p.costPartial),
   };
 }
-const contract = (entries: DailyEntry[]) =>
-  [...new Set(entries.map((e) => `${e.scope}/${e.tokenizer.toLowerCase()}`))]
-    .sort()
-    .join("+");
+// Earlier hybrid snapshots encoded a transient failure in the engine label.
+const engineName = (name?: string) =>
+  (name ?? "CodeLines").replace(/ \(fallback\)$/, "");
+const contract = (entry: DailyEntry) =>
+  JSON.stringify([
+    entry.scope,
+    entry.tokenizer.toLowerCase(),
+    engineName(entry.countingEngine),
+  ]);
 export interface TimelineRow {
   date: string;
   projects: number;
@@ -258,12 +265,14 @@ export function timeline(
     if (!real.length && !(ai && ai.tokens > 0)) continue;
     const entries = [...latest.values()],
       lines = totals(entries),
-      c = entries.length ? contract(entries) : null,
+      contracts = [...new Set(entries.map(contract))].sort(),
+      c = entries.length ? JSON.stringify(contracts) : null,
       scopeChanged =
         c !== null &&
-        (c.includes("+") ||
+        (contracts.length > 1 ||
           (previousContract !== null && c !== previousContract)),
-      carriedProjects = entries.length - real.length;
+      carriedProjects = entries.length - real.length,
+      fallbackFiles = real.reduce((sum, e) => sum + (e.fallbackFiles ?? 0), 0);
     const notes = [
       !lines
         ? "Not scanned yet"
@@ -272,7 +281,10 @@ export function timeline(
           : carriedProjects
             ? `${carriedProjects} of ${entries.length} projects from earlier days`
             : "",
-      scopeChanged ? "Counting scope or tokenizer changed" : "",
+      scopeChanged ? "Counting engine, scope or tokenizer changed" : "",
+      fallbackFiles
+        ? `CodeLines fallback used for ${fallbackFiles} file(s)`
+        : "",
     ]
       .filter(Boolean)
       .join(" • ");
@@ -367,9 +379,9 @@ export function compareDays(
       (a, b) => Math.max(b.linesA, b.linesB) - Math.max(a.linesA, a.linesB),
     );
   const warnings: string[] = [];
-  if (new Set([...a, ...b].map((e) => contract([e.entry]))).size > 1)
+  if (new Set([...a, ...b].map((e) => contract(e.entry))).size > 1)
     warnings.push(
-      "The counting scope or tokenizer differs between these days, so line and token numbers are not directly comparable.",
+      "The counting engine, scope or tokenizer differs between these days, so line and token numbers are not directly comparable.",
     );
   if ([...a, ...b].some((e) => e.isCarried))
     warnings.push(

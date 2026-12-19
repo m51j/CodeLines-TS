@@ -87,6 +87,7 @@ export function parseSettings(value: unknown): Settings {
         p.files,
         p.warnings ?? [],
         legacyDuration(p.duration),
+        p.countingEngine,
       );
     });
     s.lastSnapshot = snapshot(

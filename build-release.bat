@@ -25,6 +25,8 @@ if errorlevel 1 (
     goto :error
 )
 
+call scripts\check-rust.bat
+if errorlevel 1 goto :error
 if not exist "node_modules\.bin\tsx.cmd" goto :install
 if not exist "node_modules\.bin\electron-builder.cmd" goto :install
 if not exist "node_modules\electron\dist\electron.exe" goto :install

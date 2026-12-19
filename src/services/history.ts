@@ -7,9 +7,9 @@ import type {
   Project,
   ScanOptions,
 } from "../shared/contracts";
-import { classify } from "../domain/languages";
+import { classify, needsContent, probeLength } from "../domain/languages";
 import { IgnoreProvider, within, slash } from "./ignore";
-import { cancelled } from "./scanner";
+import { cancelled, decode, looksBinary } from "./scanner";
 export interface HistoryUpdate {
   stage: string;
   completed: number;
@@ -24,6 +24,7 @@ export function gitRun(
   signal?: AbortSignal,
   allowFailure = false,
   executable = "git",
+  batch?: { input: string; receive: (data: Buffer) => void },
 ): Promise<string> {
   cancelled(signal);
   return new Promise((resolve, reject) => {
@@ -39,10 +40,20 @@ export function gitRun(
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
-    child.stdin.end();
+    child.stdin.on("error", reject);
+    child.stdin.end(batch?.input);
     const out: Buffer[] = [],
       err: Buffer[] = [];
-    child.stdout.on("data", (b: Buffer) => out.push(b));
+    child.stdout.on("data", (b: Buffer) => {
+      if (!batch) out.push(b);
+      else
+        try {
+          batch.receive(b);
+        } catch (error) {
+          child.kill();
+          reject(error);
+        }
+    });
     child.stderr.on("data", (b: Buffer) => err.push(b));
     const abort = () => child.kill();
     signal?.addEventListener("abort", abort, { once: true });
@@ -71,6 +82,83 @@ interface Entry {
   added: number;
   deleted: number;
   binary: boolean;
+}
+
+// One cat-file process per comparison, even with thousands of generated .d
+// files. Consume size-framed blobs incrementally and retain only a prefix.
+async function classifyBlobs(
+  root: string,
+  requests: Map<string, string>,
+  options: ScanOptions,
+  executable: string,
+  signal?: AbortSignal,
+) {
+  const results = new Map<string, boolean>();
+  if (!requests.size) return results;
+  const keys = [...requests.keys()];
+  const prefix = Buffer.allocUnsafe(probeLength * 4);
+  let index = 0,
+    header = "",
+    remaining = -1,
+    used = 0,
+    blob = false;
+  const receive = (chunk: Buffer) => {
+    let pos = 0;
+    while (pos < chunk.length) {
+      if (remaining < 0) {
+        const end = chunk.indexOf(10, pos);
+        if (end < 0) {
+          header += chunk.toString("utf8", pos);
+          return;
+        }
+        header += chunk.toString("utf8", pos, end);
+        pos = end + 1;
+        if (header.endsWith(" missing")) {
+          index++;
+          header = "";
+          continue;
+        }
+        const match = /^(\w+) (\d+)$/.exec(header);
+        if (!match) throw Error("Invalid Git object header");
+        blob = match[1] === "blob";
+        remaining = Number(match[2]);
+        header = "";
+        used = 0;
+      }
+      const size = Math.min(chunk.length - pos, remaining);
+      if (used < prefix.length)
+        used += chunk.copy(prefix, used, pos, pos + size);
+      pos += size;
+      remaining -= size;
+      if (remaining || pos === chunk.length) continue;
+      if (chunk[pos++] !== 10) throw Error("Invalid Git object terminator");
+      const key = keys[index++],
+        bytes = prefix.subarray(0, used);
+      if (blob && !looksBinary(bytes)) {
+        // A prefix can end in the middle of a UTF-8 code point.
+        const bom16 = bytes[0] === 255 || bytes[0] === 254;
+        const sample = bom16 ? decode(bytes) : bytes.toString("utf8");
+        results.set(
+          key,
+          !!classify(requests.get(key)!, options.countingScope, sample),
+        );
+      }
+      remaining = -1;
+    }
+  };
+  await gitRun(
+    root,
+    ["cat-file", "--batch=%(objecttype) %(objectsize)"],
+    signal,
+    false,
+    executable,
+    {
+      input: keys.join("\n") + "\n",
+      receive,
+    },
+  );
+  if (index !== keys.length) throw Error("Incomplete Git object list");
+  return results;
 }
 export function parseNumstat(output: string): Entry[] {
   const records = output.split("\0"),
@@ -284,12 +372,11 @@ export async function analyzeHistory(
     const total = options.mode === "Activity" ? selected.length : 1;
     let completed = 0;
     report("Preparing comparisons", 0, total);
-    const included = (p: string) => {
+    const eligible = (p: string) => {
       cancelled(signal);
       const full = path.resolve(root, p);
       return (
         within(project.rootPath, full) &&
-        classify(p, scan.countingScope) !== null &&
         !ignores.ignored(
           project.rootPath,
           full,
@@ -322,10 +409,43 @@ export async function analyzeHistory(
         after,
         "--",
       ]);
+      // Inspect ambiguous paths at the captured revisions, including deletes.
+      // Never consult unrelated uncommitted changes in the working tree.
+      const raw = parseNumstat(output);
+      const probes = new Map<string, string>();
+      function probe(p: string, rev: string) {
+        if (needsContent(p) && !/[\r\n]/.test(p) && eligible(p))
+          probes.set(rev + ":" + p, p);
+      }
+      if (scan.countingScope !== "AllText")
+        for (const e of raw) {
+          probe(e.path, after);
+          if (e.oldPath) probe(e.oldPath, before);
+          else if (!e.added) probe(e.path, before);
+        }
+      const decisions = await classifyBlobs(
+        root,
+        probes,
+        scan,
+        executable,
+        signal,
+      );
+      const included = (p: string, rev: string, deleted = false) => {
+        if (!eligible(p)) return false;
+        if (!needsContent(p) || scan.countingScope === "AllText")
+          return !!classify(p, scan.countingScope);
+        return (
+          decisions.get(rev + ":" + p) ??
+          (deleted && decisions.get(before + ":" + p) === true)
+        );
+      };
       const entries: Entry[] = [];
-      for (const e of parseNumstat(output)) {
+      for (const e of raw) {
         cancelled(signal);
-        if (e.oldPath && included(e.path) !== included(e.oldPath))
+        if (
+          e.oldPath &&
+          included(e.path, after) !== included(e.oldPath, before)
+        )
           entries.push(
             ...parseNumstat(
               await run(root, [
@@ -344,9 +464,14 @@ export async function analyzeHistory(
           );
         else entries.push(e);
       }
-      const filtered = entries.filter(
-        (e) => included(e.path) || (e.oldPath && included(e.oldPath)),
-      );
+      const filtered: Entry[] = [];
+      for (const e of entries) {
+        if (
+          included(e.path, after, !e.added) ||
+          (e.oldPath && included(e.oldPath, before))
+        )
+          filtered.push(e);
+      }
       // Modified-line estimates need the patch; read it once for the whole
       // comparison instead of starting a Git process per file.
       const patches = filtered.some((e) => !e.binary && e.added && e.deleted)

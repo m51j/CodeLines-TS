@@ -1,13 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type {
-  FileMetric,
-  Lines,
-  Project,
-  ScanOptions,
-} from "../shared/contracts";
-import { classify, extension, type Language } from "../domain/languages";
-import { analyzeLines } from "../domain/lines";
+import type { FileMetric, Project, ScanOptions } from "../shared/contracts";
+import {
+  classify,
+  needsContent,
+  registeredLanguage,
+  extension,
+  countingEngine,
+  type Language,
+} from "../domain/languages";
+import { Tokei, type Analysis } from "./tokei";
 import { projectMetrics } from "../domain/metrics";
 import { IgnoreProvider } from "./ignore";
 import { countTokens } from "./tokenizer";
@@ -75,26 +77,57 @@ async function nuget(dir: string) {
 }
 const maxBufferedBytes = 512 * 1024 ** 2;
 export type FileAnalysis =
-  | { kind: "text"; bytes: number; tokens: number; lines: Lines }
+  | ({
+      kind: "text";
+      bytes: number;
+      tokens: number;
+      language: string;
+      category: Language["category"];
+    } & Analysis)
+  | { kind: "excluded" }
   | { kind: "binary" }
   | { kind: "oversized" };
-// The CPU-heavy part of a scan, kept free of shared state so worker threads
-// can run it in parallel.
+// Each worker owns its parser pipe and tokenizer vocabulary.
 export async function analyzeFile(
   file: string,
   language: Language,
-  options: Pick<ScanOptions, "maxFileSizeBytes" | "tokenizerEncoding">,
+  options: Pick<
+    ScanOptions,
+    "maxFileSizeBytes" | "tokenizerEncoding" | "countingScope"
+  >,
+  engine?: Tokei,
 ): Promise<FileAnalysis> {
   const bytes = await fs.readFile(file);
   if (bytes.length > options.maxFileSizeBytes) return { kind: "oversized" };
   if (looksBinary(bytes)) return { kind: "binary" };
   const text = decode(bytes);
-  return {
-    kind: "text",
-    bytes: bytes.length,
-    tokens: tokenCount(text, options.tokenizerEncoding),
-    lines: analyzeLines(text, language),
-  };
+  const resolved = needsContent(file)
+    ? classify(file, options.countingScope, text)
+    : language;
+  if (!resolved) return { kind: "excluded" };
+  const reader = engine ?? new Tokei();
+  try {
+    // Start the native request before the CPU-bound tokenizer. Both see
+    // the original decoded text and the worker still owns just one request.
+    const analysis = reader.analyze(text, resolved);
+    let tokens: number;
+    try {
+      tokens = tokenCount(text, options.tokenizerEncoding);
+    } catch (error) {
+      await analysis;
+      throw error;
+    }
+    return {
+      kind: "text",
+      language: resolved.name,
+      category: resolved.category,
+      bytes: bytes.length,
+      tokens,
+      ...(await analysis),
+    };
+  } finally {
+    if (!engine) reader.close();
+  }
 }
 export type FileAnalyzer = (
   file: string,
@@ -112,7 +145,7 @@ export async function scanProject(
   options: ScanOptions,
   signal?: AbortSignal,
   progress?: (p: ScanUpdate) => void,
-  analyze: FileAnalyzer = analyzeFile,
+  analyze?: FileAnalyzer,
   workers = options.maxDegreeOfParallelism,
 ) {
   const start = performance.now(),
@@ -156,7 +189,10 @@ export async function scanProject(
           }
           pending.push(file);
         } else if (e.isFile()) {
-          const language = classify(file, options.countingScope);
+          // Only ambiguous candidates wait for the worker's decoded text.
+          const language = needsContent(file)
+            ? registeredLanguage(file)
+            : classify(file, options.countingScope);
           if (!language) continue;
           try {
             const stat = await fs.lstat(file);
@@ -189,50 +225,65 @@ export async function scanProject(
     Math.max(1, Math.floor(maxBufferedBytes / options.maxFileSizeBytes)),
     candidates.length,
   );
+  let fallbacks = 0;
   await Promise.all(
     Array.from({ length: readers }, async () => {
-      while (next < candidates.length) {
-        cancelled(signal);
-        const c = candidates[next++];
-        try {
-          const result = await analyze(c.file, c.language, options);
+      const reader = new Tokei();
+      try {
+        while (next < candidates.length) {
           cancelled(signal);
-          if (result.kind === "oversized") {
-            warnings.push(`Skipped oversized file: ${c.file}`);
-            continue;
-          }
-          if (result.kind === "binary") continue;
-          files.push({
-            projectName: project.name,
-            relativePath: c.relative,
-            extension: extension(c.file) || "[no extension]",
-            language: c.language.name,
-            category: c.language.category,
-            bytes: result.bytes,
-            tokens: result.tokens,
-            lines: result.lines,
-          });
-        } catch (e) {
-          cancelled(signal);
-          warnings.push(`Skipped ${c.file}: ${String(e)}`);
-        } finally {
-          processed++;
-          if (
-            processed === 1 ||
-            processed % 25 === 0 ||
-            processed === candidates.length
-          )
-            progress?.({
-              project: project.name,
-              path: c.relative,
-              processed,
-              discovered: candidates.length,
+          const c = candidates[next++];
+          try {
+            const result = await (analyze
+              ? analyze(c.file, c.language, options)
+              : analyzeFile(c.file, c.language, options, reader));
+            cancelled(signal);
+            if (result.kind === "oversized") {
+              warnings.push(`Skipped oversized file: ${c.file}`);
+              continue;
+            }
+            if (result.kind === "binary" || result.kind === "excluded")
+              continue;
+            if (result.engine === "Fallback") fallbacks++;
+            files.push({
+              projectName: project.name,
+              relativePath: c.relative,
+              extension: extension(c.file) || "[no extension]",
+              language: result.language,
+              category: result.category,
+              bytes: result.bytes,
+              tokens: result.tokens,
+              lines: result.lines,
+              engine: result.engine,
             });
+          } catch (e) {
+            cancelled(signal);
+            warnings.push(`Skipped ${c.file}: ${String(e)}`);
+          } finally {
+            processed++;
+            if (
+              processed === 1 ||
+              processed % 25 === 0 ||
+              processed === candidates.length
+            )
+              progress?.({
+                project: project.name,
+                path: c.relative,
+                processed,
+                discovered: candidates.length,
+              });
+          }
         }
+      } finally {
+        reader.close();
       }
     }),
   );
   cancelled(signal);
+  if (fallbacks)
+    warnings.push(
+      `Tokei could not analyze ${fallbacks} file(s). CodeLines counted them instead. See the Engine column in Files.`,
+    );
   return projectMetrics(
     project,
     files.sort((a, b) => {
@@ -242,5 +293,6 @@ export async function scanProject(
     }),
     warnings.sort(),
     performance.now() - start,
+    countingEngine,
   );
 }

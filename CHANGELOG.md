@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.4.0 — 2026-12-19
+
+Download the Windows x64 [installer](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.0/CodeLines-Setup-1.4.0.exe), [portable app](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.0/CodeLines-1.4.0-portable.exe) or [SHA256SUMS.txt](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.0/SHA256SUMS.txt). Installed copies from 1.2.0 onward can update automatically. Portable copies show a **Download** button. The Windows executables are unsigned.
+
+### Line counting
+
+- CodeLines now bundles Tokei 15.0.0 to count code, comments and blank lines offline. No extra installation is needed. The built-in engine handles additional formats, tracks lines containing both code and comments, and takes over if Tokei fails.
+- See which engine handled each file in the analysis tables and exports. A temporary fallback shows a warning and the app can restart the helper for later files.
+- Count source inside Jupyter cells while retaining the original file size and token counts. Improve handling of JavaScript regular expressions that contain comment markers.
+
+### File recognition and history
+
+- Expand language and file type groups from 114 to 313. Project scans and Git history use the same rules for 596 extensions or suffixes and 25 exact filenames.
+- Inspect ambiguous files such as `.d`, `.inc`, `.cls`, `.pp`, `.in` and `.tpl` before counting them as source. Firmware images, SVGs, translations and subtitles stay out of **Source only**.
+- Counts can change on the first scan after upgrading. The Daily log flags changes to the counting method without treating a temporary fallback as a new method.
+
 ## 1.3.0 — 2026-11-23
 
 Downloads are `CodeLines-Setup-1.3.0.exe`, `CodeLines-1.3.0-portable.exe`, and `SHA256SUMS.txt` under [v1.3.0](https://github.com/m51j/CodeLines-TS/releases/tag/v1.3.0). Installed copies of 1.2.0 update to this version by themselves; the portable app shows a **Download** button.

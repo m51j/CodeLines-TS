@@ -221,6 +221,9 @@ try {
     expect(result.status, result.error).toBe("completed");
     if (kind === "scan") {
       expect(result.state.settings.lastSnapshot?.fileCount).toBe(1);
+      expect(
+        result.state.settings.lastSnapshot?.projects[0].files[0].engine,
+      ).toBe("Tokei");
       expect(result.state.settings.lastSnapshot?.totalTokens).toBeGreaterThan(
         1,
       );

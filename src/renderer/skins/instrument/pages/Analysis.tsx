@@ -57,6 +57,7 @@ const fileColumns: Column<FileMetric>[] = [
   { ...col<FileMetric>("relativePath", "Path", true), className: "mono" },
   col("extension", "Extension"),
   col("language", "Language"),
+  { key: "engine", label: "Engine", value: (f) => f.engine ?? "CodeLines" },
   category(),
   col("bytes", "Bytes"),
   col("tokens", "Tokens"),
@@ -106,7 +107,7 @@ export function Analysis() {
     { label: "Physical lines", value: result.physicalLines, fmt: tileNumber, title: number(result.physicalLines), icon: "lines" },
     { label: "Code", value: result.codeLines, fmt: tileNumber, title: number(result.codeLines), tone: "success", icon: "code" },
     { label: "Comments", value: result.commentLines, fmt: tileNumber, title: number(result.commentLines), icon: "notes" },
-    { label: "Content", value: result.contentLines, fmt: tileNumber, title: number(result.contentLines), detail: "Documentation text", icon: "file" },
+    { label: "Content", value: result.contentLines, fmt: tileNumber, title: number(result.contentLines), detail: "Documentation and resources", icon: "file" },
     { label: "Tokens", value: result.totalTokens, fmt: tileNumber, title: number(result.totalTokens), tone: "accent", icon: "token" },
   ];
   const setTab = (t: Tab) => {

@@ -2,6 +2,7 @@ import { build } from "esbuild";
 import { build as viteBuild } from "vite";
 import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 import "./licenses";
+import "./tokei";
 await mkdir("dist", { recursive: true });
 await viteBuild();
 for (const name of ["main", "preload", "widget-preload", "worker", "analyzer"])
@@ -10,6 +11,7 @@ for (const name of ["main", "preload", "widget-preload", "worker", "analyzer"])
     outfile: `dist/${name}.cjs`,
     bundle: true,
     platform: "node",
+    define: { "import.meta.dirname": "__dirname" },
     format: "cjs",
     target: "node22",
     external: ["electron"],

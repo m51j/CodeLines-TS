@@ -77,6 +77,46 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
 });
 describe("local first-parent history parity", () => {
+  it("checks ambiguous names against the captured Git blobs, including deletions", async () => {
+    await write("old.d", "module old;\n");
+    await write("deps.d", "build.o: other.h\n");
+    commit(-9);
+    git(["rm", "old.d", "deps.d"]);
+    await write("class.cls", "public class Example {}\n");
+    await write(
+      "big file.d",
+      "module test;\n" + "// ignored body\n".repeat(10000),
+    );
+    await write("wide.inc", Buffer.from("\ufeff<?php echo 42;\n", "utf16le"));
+    await write("image.svg", "<svg/>");
+    await write("firmware.hex", ":012345\n");
+    await write("vendor.inc", "unknown");
+    commit(-2);
+    await write("class.cls", "unknown\n");
+    await write("vendor.inc", "<?php echo 42;");
+    for (const mode of ["Activity", "NetChange"] as const) {
+      const r = await analyze(mode);
+      expect(r.files.map((f) => f.path).sort()).toEqual([
+        "big file.d",
+        "class.cls",
+        "old.d",
+        "wide.inc",
+      ]);
+    }
+  });
+  it("recognizes deleted Tokei-only sources without reading the working tree", async () => {
+    await write("old.agda", "module Old where\n");
+    commit(-10);
+    git(["rm", "old.agda"]);
+    await write("new.raku", "say 42;\n");
+    await write("settings.json", "{}\n");
+    commit(-1);
+    const result = await analyze("NetChange");
+    expect(result.files.map((f) => f.path).sort()).toEqual([
+      "new.raku",
+      "old.agda",
+    ]);
+  });
   it("counts reverted activity but no net edits; ignores working files and reports stages", async () => {
     await write("a.cs", "one\ntwo\n");
     commit(-10);

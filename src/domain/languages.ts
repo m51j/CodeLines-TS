@@ -1,4 +1,6 @@
 import type { Category, Scope } from "../shared/contracts";
+import catalog from "./tokei.generated.json";
+export const countingEngine = `Tokei ${catalog.version} + CodeLines v2`;
 export interface Language {
   name: string;
   category: Category;
@@ -6,6 +8,10 @@ export interface Language {
   names: string[];
   comments: string[];
   blocks: [string, string][];
+  tokei?: string;
+  extraMarkers?: string[];
+  nested?: boolean;
+  nestedBlocks?: [string, string][];
 }
 const language = (
   name: string,
@@ -31,11 +37,8 @@ const config = (
 const text = (n: string, e: string[]) => language(n, "DocumentationText", e);
 const cblock: [string, string][] = [["/*", "*/"]];
 const xmlblock: [string, string][] = [["<!--", "-->"]];
-// Extensions and exact names are unique across the registry (a test enforces
-// it). Ambiguous extensions keep one owner or stay out: .m is Objective-C (not
-// MATLAB), .pl is Perl (not Prolog), and .d, .inc, .cls and .pp are
-// unregistered because build outputs and unrelated languages share them.
-export const languages: Language[] = [
+// Keep CodeLines display names, scope and fallback rules for existing files.
+const builtins: Language[] = [
   source("C#", [".cs", ".csx", ".cake"], ["//"], cblock),
   source("XAML", [".xaml", ".axaml"], [], xmlblock),
   source("Razor", [".razor", ".cshtml"], ["//"], [["@*", "*@"], ...xmlblock]),
@@ -234,6 +237,8 @@ export const languages: Language[] = [
     [["{% comment %}", "{% endcomment %}"], ...xmlblock],
   ),
   source("Pug", [".pug", ".jade"], ["//"]),
+  source("Vyper", [".vy", ".vyi"], ["#"]),
+  source("Apex Trigger", [".trigger"], ["//"], cblock),
   config(
     "JSON",
     [
@@ -294,22 +299,256 @@ export const languages: Language[] = [
   text("LaTeX", [".tex", ".bib"]),
 ];
 const byExtension = new Map<string, Language>(),
-  byName = new Map<string, Language>();
-for (const l of languages) {
+  byName = new Map<string, Language>(),
+  bySuffix = new Map<string, Language>();
+for (const l of builtins) {
   for (const e of l.extensions) if (!byExtension.has(e)) byExtension.set(e, l);
   for (const n of l.names)
     if (!byName.has(n.toLowerCase())) byName.set(n.toLowerCase(), l);
 }
+const documentation = new Set([
+  "AsciiDoc",
+  "Djot",
+  "Markdown",
+  "Mdx",
+  "Org",
+  "Po",
+  "ReStructuredText",
+  "Tex",
+  "Text",
+  "Typst",
+  "UnrealDeveloperMarkdown",
+]);
+const resources = new Set(["Hex", "IntelHex", "Svg"]);
+const configuration = new Set([
+  "Cabal",
+  "DotNetResource",
+  "ForgeConfig",
+  "GodotTextScene",
+  "Ini",
+  "Json",
+  "MsBuild",
+  "NuGetConfig",
+  "RON",
+  "Toml",
+  "UnrealPlugin",
+  "UnrealProject",
+  "VisualStudioProject",
+  "VisualStudioSolution",
+  "XcodeConfig",
+  "Xml",
+  "XSL",
+  "Yaml",
+]);
+// Register the actual parser per path, even for grouped languages like C/C++
+// and CSS. The shared lookup works for Git paths that no longer exist on disk.
+const parsers = new Map(catalog.languages.map((l) => [l.id, l]));
+const overrides = new Map([
+  [".v", "Verilog"],
+  [".cfg", "Ini"],
+  [".cginc", "Hlsl"],
+]);
+for (const spec of catalog.languages) {
+  const add = (key: string, index: Map<string, Language>) => {
+    const existing = index.get(key);
+    if (existing?.tokei || key === ".vy") return; // .vy is Vyper, not Menhir.
+    const parser = parsers.get(overrides.get(key) ?? spec.id)!;
+    const category = resources.has(parser.id)
+      ? "Resource"
+      : documentation.has(parser.id)
+        ? "DocumentationText"
+        : configuration.has(parser.id)
+          ? "Configuration"
+          : "SourceCode";
+    const blocks = (parser.blocks ?? []) as [string, string][];
+    const nestedBlocks = (parser.nestedBlocks ?? []) as [string, string][];
+    let base =
+      existing ??
+      language(
+        parser.name,
+        category,
+        index === byExtension ? [key] : [],
+        parser.comments,
+        [...blocks, ...nestedBlocks],
+        index === byName ? [key] : [],
+      );
+    // Make and Docker use '#'. A path glob or URL is not a C comment.
+    if (["Makefile", "Dockerfile", "Just", "Meson"].includes(parser.id))
+      base = { ...base, comments: parser.comments ?? ["#"], blocks };
+    // Preserve markers not known to Tokei (e.g. Nim #[, CMake #[[,
+    // WebAssembly (; and JSON with comments).
+    const extraMarkers = [
+      ...base.comments.filter(
+        (m) => !parser.comments?.some((c) => m.startsWith(c)),
+      ),
+      ...base.blocks
+        .filter(([m]) => ![...blocks, ...nestedBlocks].some(([b]) => m === b))
+        .map(([m]) => m),
+    ];
+    index.set(key, {
+      ...base,
+      tokei: parser.id,
+      nested: parser.nested,
+      nestedBlocks,
+      // Tokei delegates script and style regions to their embedded parsers.
+      extraMarkers: parser.id === "Svelte" ? [] : extraMarkers,
+    });
+  };
+  for (const ext of spec.extensions ?? [])
+    add("." + ext.toLowerCase(), ext.includes(".") ? bySuffix : byExtension);
+  for (const name of spec.names ?? []) add(name.toLowerCase(), byName);
+  for (const suffix of spec.suffixes ?? []) add(suffix.toLowerCase(), bySuffix);
+}
+// Group only the display inventory. Classification retains the exact parser
+// and fallback delimiters for each extension or file name.
+const inventory = new Map<string, Language>();
+for (const [key, l] of [...byExtension, ...byName, ...bySuffix]) {
+  const group = inventory.get(l.name) ?? {
+    ...l,
+    extensions: [] as string[],
+    names: [] as string[],
+  };
+  if (byName.has(key)) group.names.push(key);
+  else group.extensions.push(key);
+  inventory.set(l.name, group);
+}
+export const languages = [...inventory.values()];
 export function extension(path: string): string {
   const n = path.replaceAll("\\", "/").split("/").pop() ?? "";
   const i = n.lastIndexOf(".");
   return i < 0 ? "" : n.slice(i);
 }
-export function classify(path: string, scope: Scope): Language | null {
+export function registeredLanguage(path: string): Language | undefined {
   const name = path.replaceAll("\\", "/").split("/").pop()?.toLowerCase() ?? "";
   // An exact file name outranks its extension (CMakeLists.txt is not Text).
-  const found =
-    byName.get(name) ?? byExtension.get(extension(path).toLowerCase());
+  let found = byName.get(name);
+  if (!found) {
+    for (const [suffix, l] of bySuffix) if (name.endsWith(suffix)) found = l;
+    found ??= byExtension.get(extension(name));
+  }
+  return found;
+}
+
+// A filename alone cannot distinguish generated dependencies from D, or
+// an include from a BitBake recipe. Probe a bounded prefix after decoding.
+export const needsContent = (path: string) =>
+  /\.(?:d|inc|cls|pp|in|tpl|srt)$/i.test(path);
+export const probeLength = 16384;
+function disambiguate(path: string, content: string): Language | undefined {
+  const name = path.replaceAll("\\", "/").split("/").pop()!.toLowerCase();
+  const s = content.slice(0, probeLength);
+  const as = (ext: string) => byExtension.get(ext);
+  switch (extension(name)) {
+    case ".d":
+      // Make-style dependency targets, including drive-qualified paths.
+      if (
+        /^(?:[a-z]:)?[^\r\n:]+\.(?:o|obj|exe|a|lib|dll|d|rlib|rmeta):\s/im.test(
+          s,
+        )
+      )
+        return;
+      if (
+        /^\s*(?:(?:public|static)\s+)?(?:module|import)\s+[\w.]+(?:\s*[:;,])|^\s*(?:void|int)\s+main\s*\(|^\s*\/\+/m.test(
+          s,
+        )
+      )
+        return as(".d");
+      break;
+    case ".inc":
+      if (/<\?(?:php\b|=)/i.test(s)) return as(".php");
+      if (
+        /^\s*(?:%include|%define|%macro|\.section|\.equ|\.macro|\.text\b|section\s+\.|[\w.]+\s+(?:equ|proc|macro)\b|(?:mov|push|ldr|str|add|jmp)\s+\w+\s*,)/im.test(
+          s,
+        )
+      )
+        return as(".asm");
+      if (/^\s*(?:#(?:ifn?def|define|include|pragma)\b|typedef\s+)/m.test(s))
+        return as(".h");
+      if (
+        /^\s*(?:require\s+[\w./-]+\.inc|inherit\s+\w+|(?:SRC_URI|DESCRIPTION|LICENSE|DEPENDS|SUMMARY)\s*[+?]?=)/m.test(
+          s,
+        )
+      )
+        return as(".bb");
+      if (
+        /^\s*(?:procedure|function|uses|const|var|type)\s+\w+|\{\$\w+/im.test(s)
+      )
+        return as(".pas");
+      break;
+    case ".pp":
+      if (
+        /^\s*(?:unit|program|library|procedure|function|uses)\s+\w+|^\s*begin\b|\{\$\w+/im.test(
+          s,
+        )
+      )
+        return as(".pas");
+      if (
+        /^\s*(?:(?:class|define|node)\s+[\w:.'"-]+\s*[({]|(?:include|contain)\s+[\w:]+|[\w:]+\s*\{\s*['"$]|[$][\w:]+\s*=)/m.test(
+          s,
+        )
+      )
+        return as(".pp");
+      break;
+    case ".cls":
+      if (
+        /\\(?:NeedsTeXFormat|ProvidesClass|LoadClass|DeclareOption|RequirePackage)\b/.test(
+          s,
+        )
+      )
+        return as(".tex");
+      if (
+        /^\s*(?:VERSION\s+\d+(?:\.\d+)?\s+CLASS|Attribute\s+VB_\w+|Option\s+Explicit|(?:Public|Private)\s+(?:Sub|Function|Property)\b)/im.test(
+          s,
+        )
+      )
+        return as(".bas");
+      if (
+        /^\s*(?:@\w+\s+)*(?:(?:public|global|private|virtual|abstract|(?:with|without|inherited)\s+sharing)\s+)*(?:class|interface|enum)\s+\w+[^;{}]*\{/im.test(
+          s,
+        )
+      )
+        return source("Apex", [".cls"], ["//"], cblock);
+      break;
+    case ".in":
+      if (/^(?:requirements(?:[-.]\w+)*|constraints)\.in$/.test(name))
+        return config("Requirements", [".in"], ["#"]);
+      if (/^(?:gnu)?makefile\.in$/.test(name))
+        return config("Makefile template", [".in"], ["#"]);
+      if (/^\s*(?:AC_INIT|AC_PREREQ|AM_INIT_AUTOMAKE)\s*\(/m.test(s))
+        return as(".in");
+      if (/^\s*#cmakedefine(?:01)?\b/m.test(s)) return as(".cmake");
+      break;
+    case ".tpl":
+      if (/<\?php\b/i.test(s)) return as(".php");
+      if (/\{%\s*(?:extends|block|for|if|include)\b/.test(s)) return as(".j2");
+      if (/\{\{[#/!>]/.test(s)) return as(".hbs");
+      if (
+        /^\s*(?:(?:structure|unique|declaration)\s+)?template\s+[\w./-]+\s*;/m.test(
+          s,
+        )
+      )
+        return as(".pan");
+      if (/<(?:!doctype\s+html|html|div|body|span|p|section)\b/i.test(s))
+        return as(".html");
+      break;
+    case ".srt":
+      if (
+        /^\s*set\s+(?:mode|application)\s+|^\s*template\s+[\w-]+\s*$/m.test(s)
+      )
+        return as(".srt");
+      return text("Subtitles", [".srt"]);
+  }
+  return;
+}
+
+export function classify(
+  path: string,
+  scope: Scope,
+  content?: string,
+): Language | null {
+  const found = needsContent(path)
+    ? disambiguate(path, content ?? "")
+    : registeredLanguage(path);
   if (!found) return scope === "AllText" ? text("Plain Text", []) : null;
   return scope === "AllText" ||
     found.category === "SourceCode" ||
