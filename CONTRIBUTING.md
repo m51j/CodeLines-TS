@@ -1,6 +1,6 @@
 # Contributing
 
-CodeLines targets Windows x64, Node.js 24, npm, and Git. Install dependencies with `npm ci`, then use `npm run dev`. Use synthetic projects and agent records for development; do not commit real transcripts, credentials, local data, or screenshots showing private paths. If setting `CODELINES_DATA_DIR` manually, use a directory outside the checkout or the ignored `local-data/` folder; avoid using the repository root as a Chromium profile.
+CodeLines targets Windows x64, Node.js 24, npm, Git, rustup and the MSVC C++ build tools. The repository selects Rust 1.98.1 through `rust-toolchain.toml`. Install dependencies with `npm ci`, then use `npm run dev`. Use synthetic projects and agent records for development. Keep real transcripts, credentials, local data, and private paths out of commits. If setting `CODELINES_DATA_DIR` manually, use a directory outside the checkout or the ignored `local-data/` folder.
 
 Before opening a pull request, run:
 

@@ -1,6 +1,6 @@
 {
   "name": "codelines",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Offline CodeLines desktop analysis",
   "author": "m51j",
@@ -22,6 +22,9 @@
     "dev": "tsx scripts/dev.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
+    "native:sync": "tsx scripts/tokei.ts --sync",
+    "benchmark:lines": "tsx scripts/benchmark-lines.ts",
+    "pretest": "tsx scripts/tokei.ts",
     "test": "vitest run",
     "test:desktop": "tsx scripts/desktop-test.ts",
     "test:portable": "tsx scripts/portable-test.ts",
@@ -42,6 +45,10 @@
     "recharts": "^3.3.0",
     "zod": "^4.1.12"
   },
+  "overrides": {
+    "semver@7": "7.8.6",
+    "tar@7": "8.1.10"
+  },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "@types/node": "^24.9.1",
@@ -57,7 +64,7 @@
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.2",
-    "vite": "^7.1.12",
+    "vite": "^7.3.8",
     "vitest": "4.1.12"
   },
   "build": {
@@ -72,6 +79,16 @@
       "package.json"
     ],
     "asar": true,
+    "extraResources": [
+      {
+        "from": "artifacts/native",
+        "to": "native",
+        "filter": [
+          "codelines-tokei.exe",
+          "RUST-LICENSES.txt"
+        ]
+      }
+    ],
     "publish": [
       {
         "provider": "github",

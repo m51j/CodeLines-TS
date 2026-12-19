@@ -32,6 +32,7 @@ export function analysisCsv(s: Snapshot): string {
       "CommentLines",
       "MixedLines",
       "ContentLines",
+      "Engine",
     ],
     s.projects.flatMap((p) =>
       p.files.map((f) => [
@@ -48,6 +49,7 @@ export function analysisCsv(s: Snapshot): string {
         f.lines.commentLines,
         f.lines.mixedLines,
         f.lines.contentLines,
+        f.engine ?? "CodeLines",
       ]),
     ),
   );

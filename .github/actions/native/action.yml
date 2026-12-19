@@ -1,0 +1,27 @@
+name: Prepare Windows Rust build
+description: Install the repository toolchain and cache Cargo dependencies
+runs:
+  using: composite
+  steps:
+    - name: Set up pinned MSVC toolchain
+      shell: pwsh
+      run: |
+        $version = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "(.+)"').Matches.Groups[1].Value
+        rustup toolchain install "$version-x86_64-pc-windows-msvc" --profile minimal --component rustfmt,clippy
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        rustc --version --verbose
+    - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          native/target
+        key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/src/**') }}
+        restore-keys: |
+          cargo-${{ runner.os }}-${{ runner.arch }}-
+    - name: Check Rust helper
+      shell: pwsh
+      run: |
+        cargo fmt --manifest-path native/Cargo.toml --check
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cargo clippy --locked --release --manifest-path native/Cargo.toml -- -D warnings

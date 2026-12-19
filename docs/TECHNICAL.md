@@ -38,7 +38,7 @@ Git must be installed on PATH only for the optional history feature. SQLite is p
 
 ## Reproducible development
 
-Requirements: Windows, Node.js 24+, npm, and Git for history tests. Run the commands below from the repository root:
+Builds require Windows x64, Node.js 24+, npm, rustup with Cargo and the MSVC C++ build tools, and Git for history tests. The local build and all three Windows workflows use the toolchain in `rust-toolchain.toml`. CI caches Cargo downloads and the native build directory. Run the commands below from the repository root.
 
 On Windows, double-click `run.bat` to build and launch the application, or `build-release.bat` to build both the installer and portable executable in `release/`. Both scripts work from any current directory and run `npm ci` automatically when the required local tools are missing. The release script pauses when finished; both scripts pause on errors so the details remain visible.
 
@@ -80,11 +80,30 @@ Writes are serialized per file, flushed to unique temporary files, and atomicall
 
 ## Counting and exclusions
 
-Available scopes are: source only, source plus configuration, or all verified text. Physical, blank, code, comment-only, mixed, and documentation content lines retain their meanings. Mixed lines are included in code lines. A trailing newline does not create an extra physical line. The scanner supports 114 language definitions with their extensions, exact file names and comment delimiters; an exact file name (`CMakeLists.txt`, `Gemfile`) outranks its extension. Godot scripts and shaders (`.gd`, `.gdshader`) count as source, while scenes, resources and `project.godot` count as configuration. Extensions shared by unrelated languages keep one owner (`.m` is Objective-C, `.pl` is Perl) or stay unregistered (`.d`, `.inc`, `.cls`, `.pp`).
+Available scopes include source only, source plus configuration, and all verified text. The scanner and Git history share 313 display groups across 596 extensions or suffixes and 25 exact names. Exact names take precedence over compound suffixes and extensions. Established groups such as C/C++ and TypeScript retain their display names while selecting the matching parser for each file. Ambiguous extensions have one owner, including Objective-C for `.m`, Perl for `.pl`, Verilog for `.v` and Vyper for `.vy`. Godot scripts and shaders count as source. Scenes, resources and `project.godot` count as configuration.
+
+Each analyzer worker starts a local Tokei helper on demand and reuses it. The worker reads each file once, tokenizes the original decoded text and sends UTF-8 text over a length-prefixed pipe. Tokei counts code, comments and blanks, including embedded languages. CodeLines computes the overlapping mixed-line metric and handles documentation content, additional extensions and comment markers. Mixed lines count toward code only. A trailing newline creates no extra line. Jupyter line counts describe cell sources, excluding outputs, while bytes and tokens still describe the original file.
+
+CodeLines examines candidate lines containing comment, template or regex delimiters to compute mixed lines. JavaScript and TypeScript regex literals that could confuse quote handling are masked only in the input sent to Tokei. The original token input stays unchanged. The [audit notes](AUDIT.md) describe the legacy analyzer.
+
+| Path | How the scanner assigns it |
+| --- | --- |
+| `.d`, `.inc`, `.cls`, `.pp` | The first 16,384 decoded characters must contain recognizable syntax. Build dependencies and uncertain matches stay out of source counts. |
+| `.in`, `.tpl` | Recognized template or Autoconf syntax selects the relevant language. Requirements and Makefile input templates count as configuration. |
+| `.hex`, `.ihex`, `.svg` | Resources contribute content lines only under All verified text. |
+| `.po`, `.pot`, subtitle `.srt` | Documentation contributes content under All verified text. Explicit SRecode syntax selects the template parser. |
+
+Unrecognized text remains available under All verified text. These rules are heuristics and can miss a source file with little distinguishing syntax. For ambiguous Git paths the history worker streams blobs in batches from the compared revisions, including deleted files.
+
+The Files tab and CSV/JSON exports identify the engine. An unavailable helper, failed parse or inconsistent total triggers a CodeLines fallback and a project warning. A worker restarts a disconnected helper on the next eligible file and waits 30 seconds after three consecutive failures. Daily entries track fallback counts separately. Comparisons recognize the earlier `(fallback)` suffix and flag genuine engine, scope and tokenizer changes. The new rules use the CodeLines v2 counting label.
+
+The build and test scripts compile the pinned Rust helper with `cargo build --locked` and stage it under `artifacts/native` for packaging outside the ASAR. To update Tokei, update `native/Cargo.toml` and its lockfile, run `npm run native:sync`, then review the generated registry, conflicts and tests. End users need no additional runtime.
+
+After building, run `npm run benchmark:lines -- path/to/frozen/src` against an unchanged source directory. It reports line analysis with a single reusable helper and the full scan with four warmed analyzer workers. Two warmup runs precede nine measured runs for each metric. Compare the medians and check file, line and token totals before interpreting any timing differences.
 
 Scanning handles BOMs, strict UTF-8, UTF-16, binary detection, file-size limits, bounded I/O parallelism, cancellation, and unreadable-path warnings. Symbolic links/junctions are skipped to prevent loops. Nested checkouts/worktrees are excluded. A folder named `packages` is excluded only when its contents identify a NuGet restore folder, preserving npm/pnpm workspaces.
 
-Ignore precedence is global rules → root/nested `.gitignore` → project rules. Ordered negation, directory rules, `*`, `**`, `?`, and anchoring are supported. Default-exclusion revision 1 removes the retired `packages/` default and adds AI worktree defaults once, preserving other user edits. Revision 2 adds Godot's editor caches (`.godot/`, `.import/`) the same way. Counting uses a lightweight string/comment state machine rather than compiler-level parsing; see the [audit notes](AUDIT.md) for implementation details.
+Ignore precedence is global rules → root/nested `.gitignore` → project rules. Ordered negation, directory rules, `*`, `**`, `?`, and anchoring are supported. Default-exclusion revision 1 removes the retired `packages/` default and adds AI worktree defaults once, preserving other user edits. Revision 2 adds Godot's editor caches (`.godot/`, `.import/`) the same way.
 
 ## Git history
 

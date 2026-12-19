@@ -17,8 +17,15 @@ await fs.mkdir(data);
 await fs.mkdir(project);
 await fs.writeFile(
   path.join(project, "hello.ts"),
-  '// portable fixture\nexport const hello = "hello world";\n',
+  'const quote = /["]/;\n\n// portable fixture\nexport const hello = "hello world"; // note\n',
 );
+await fs.writeFile(path.join(project, "module.d"), "module demo;\n");
+await fs.writeFile(
+  path.join(project, "compiler.d"),
+  "compiler.o: dependency.h\n",
+);
+await fs.writeFile(path.join(project, "asset.svg"), "<svg/>");
+await fs.writeFile(path.join(project, "schema.prisma"), "// schema\n");
 const settings = defaults();
 settings.projects = [
   {
@@ -50,10 +57,12 @@ const env: NodeJS.ProcessEnv = {
 };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.CODELINES_DEV_URL;
-const executable = path.resolve(
-    manifest.build.directories.output,
-    releaseFileNames(manifest.build.productName, manifest.version)[1],
-  ),
+const executable =
+    process.env.CODELINES_TEST_EXECUTABLE ??
+    path.resolve(
+      manifest.build.directories.output,
+      releaseFileNames(manifest.build.productName, manifest.version)[1],
+    ),
   child = spawn(executable, [`--remote-debugging-port=${port}`], {
     env,
     windowsHide: true,
@@ -99,7 +108,19 @@ try {
     timeout: 30000,
   });
   const state = await page.evaluate(() => window.codelines.load());
-  expect(state.settings.lastSnapshot?.fileCount).toBe(1);
+  const result = state.settings.lastSnapshot!.projects[0];
+  expect(result.warnings).toEqual([]);
+  expect(result.files.map((f) => [f.relativePath, f.engine])).toEqual([
+    ["hello.ts", "Tokei"],
+    ["module.d", "Tokei"],
+    ["schema.prisma", "CodeLines"],
+  ]);
+  expect(result.files[0].lines).toMatchObject({
+    blankLines: 1,
+    codeLines: 2,
+    commentLines: 1,
+    mixedLines: 1,
+  });
   expect(state.settings.lastSnapshot?.totalTokens).toBeGreaterThan(1);
   await fs.mkdir("artifacts/desktop", { recursive: true });
   console.log(
@@ -111,6 +132,7 @@ try {
           "local file startup without development server",
           "Chromium forced offline",
           "packaged scan worker and real BPE",
+          "Tokei, CodeLines, regex literals, and ambiguous file classification",
           "snapshot persistence",
         ],
         status: "passed",

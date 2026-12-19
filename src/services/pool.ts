@@ -43,6 +43,7 @@ export class AnalyzerPool {
           language,
           options: {
             maxFileSizeBytes: options.maxFileSizeBytes,
+            countingScope: options.countingScope,
             tokenizerEncoding: options.tokenizerEncoding,
           },
         });

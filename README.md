@@ -5,7 +5,7 @@ CodeLines is an offline Windows desktop app for understanding your codebase and 
 ## Features
 
 - **Workspace dashboard:** project, file, line, and token totals with language distribution and recent AI activity.
-- **Project analysis:** scan individual projects or your whole workspace, inspect per-file metrics, and customize exclusions.
+- **Project analysis:** scan individual projects or your whole workspace with bundled Tokei and CodeLines, inspect per-file metrics and the engine used, and customize exclusions.
 - **Git changes:** explore committed activity and net changes over a selected period.
 - **Daily log:** track project growth and compare dates, projects, and languages.
 - **AI usage:** review tokens, sessions, models, activity, and API cost equivalents from local coding-agent records.
@@ -91,7 +91,7 @@ AI usage supports Claude Code, Codex, Antigravity IDE, Antigravity, agy, ZCode, 
 
 ## Run from source
 
-Requirements: Windows, Node.js 24+, and npm. Git is needed for history tests.
+Building from source requires Windows x64, Node.js 24+, npm, rustup and the Visual Studio C++ build tools. The repository pins Rust 1.98.1 with Cargo for the x64 MSVC target. Git is needed for history tests. The installer and portable app include the counting engine and work without Rust or a separate Tokei installation.
 
 ```powershell
 npm ci

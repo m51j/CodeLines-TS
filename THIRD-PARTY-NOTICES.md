@@ -1,5 +1,7 @@
 # CodeLines — attribution
 
+The local counting helper and generated language registry use [Tokei 15.0.0](https://github.com/XAMPPRocky/tokei), copyright (c) 2016 Erin Power, under the [MIT license](native/TOKEI-LICENSE.txt). The Windows distribution includes Tokei and Rust dependency notices in `resources/native/RUST-LICENSES.txt`.
+
 CodeLines is Copyright (c) 2026 m51j and is released under the [MIT License](LICENSE). The maintainer has confirmed ownership or permission to publish the original CodeLines and ccstats sources and the derived assets described below under this license. Third-party dependencies retain their own copyrights and licenses.
 
 This migration preserves the CodeLines name, icon, SVG asset, domain rules, and synthetic test fixtures from the maintainer's CodeLines repository at commit `09e711258a8b713c76a80bb9e1bb58b041465264` (audited 2026-10-21).

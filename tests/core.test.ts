@@ -5,7 +5,7 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { getEncoding } from "js-tiktoken";
 import tokenGoldens from "./fixtures/token-counts.golden.json";
-import { classify, languages } from "../src/domain/languages";
+import { classify, languages, registeredLanguage } from "../src/domain/languages";
 import { analyzeLines } from "../src/domain/lines";
 import { defaults } from "../src/domain/defaults";
 import { IgnoreProvider } from "../src/services/ignore";
@@ -87,7 +87,13 @@ describe("classification and line semantics", () => {
     expect(classify("icon.svg.import", "SourceAndConfiguration")).toBeNull();
   });
   it("ports every registered language and all scopes", () => {
-    expect(languages).toHaveLength(114);
+    expect(languages).toHaveLength(313);
+    for (const l of languages) {
+      for (const ext of l.extensions)
+        expect(registeredLanguage("example" + ext)?.name, ext).toBe(l.name);
+      for (const name of l.names)
+        expect(classify(name, "AllText")?.name, name).toBe(l.name);
+    }
     expect(classify("settings.json", "SourceOnly")).toBeNull();
     expect(classify("settings.json", "SourceAndConfiguration")?.category).toBe(
       "Configuration",

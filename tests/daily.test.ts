@@ -50,6 +50,55 @@ const log = (): DailyLog => ({ version: 1, days: [] });
 const day1 = "2026-09-21T10:00:00+03:00",
   day2 = "2026-09-22T10:00:00+03:00";
 describe("daily recording parity", () => {
+  it("keeps fallback warnings separate from scope, including legacy snapshots", () => {
+    const l = log();
+    const ok = {
+      ...metrics(alpha, 100),
+      countingEngine: "Tokei 15.0.0 + CodeLines",
+    };
+    const other = { ...metrics(beta, 101), countingEngine: ok.countingEngine };
+    other.files[0].engine = "Fallback";
+    recordLines(l, [ok, other], "SourceOnly", "o200k_base", day1);
+    l.days[0].lines[1].countingEngine += " (fallback)";
+    recordLines(l, [ok, other], "SourceOnly", "o200k_base", day2);
+    expect(timeline(l).map((r) => r.scopeChanged)).toEqual([false, false]);
+    expect(timeline(l)[1].notes).toContain("fallback used for 1");
+    expect(compareDays(l, "2026-09-21", "2026-09-22").warning).toBe("");
+    recordLines(
+      l,
+      [ok, { ...other, countingEngine: "another version" }],
+      "SourceOnly",
+      "o200k_base",
+      day2,
+    );
+    expect(timeline(l)[1].scopeChanged).toBe(true);
+  });
+  it("flags an engine migration once and retains the prior measurements", () => {
+    const l = log(),
+      old = metrics(alpha, 100),
+      current = {
+        ...metrics(alpha, 103),
+        countingEngine: "Tokei 15.0.0 + CodeLines",
+      };
+    recordLines(l, [old], "SourceOnly", "o200k_base", day1);
+    recordLines(l, [current], "SourceOnly", "o200k_base", day2);
+    recordLines(
+      l,
+      [current],
+      "SourceOnly",
+      "o200k_base",
+      "2026-09-23T12:00:00Z",
+    );
+    expect(timeline(l).map((r) => r.scopeChanged)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(compareDays(l, "2026-09-21", "2026-09-22").warning).toContain(
+      "engine",
+    );
+    expect(l.days[0].lines[0].physicalLines).toBe(100);
+  });
   it("replaces only the scanned project, retains other projects and carries earlier scans", () => {
     const l = log();
     recordLines(

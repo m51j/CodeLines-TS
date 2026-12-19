@@ -23,6 +23,7 @@ export function projectMetrics(
   files: FileMetric[],
   warnings: string[] = [],
   duration = 0,
+  countingEngine?: string,
 ): ProjectMetric {
   const langs = new Map<string, LanguageMetric>();
   const cats = new Map<string, CategoryMetric>();
@@ -69,6 +70,7 @@ export function projectMetrics(
   ) as unknown as Lines;
   return {
     projectId: project.id,
+    countingEngine,
     projectName: project.name,
     rootPath: project.rootPath,
     files,
