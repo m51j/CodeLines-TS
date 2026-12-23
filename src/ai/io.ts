@@ -3,8 +3,9 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { pipeline, type Readable } from "node:stream";
+import { createZstdDecompress } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
-import { atomicWrite } from "../services/persistence";
 import { cancelled } from "../services/scanner";
 export async function exists(file: string): Promise<boolean> {
   try {
@@ -44,13 +45,23 @@ export async function walk(
   }
   return out.sort();
 }
+/** The log exists but its compressed content cannot be decoded, e.g. while the agent is still writing it. */
+export class UnreadableLog extends Error {}
+function openLog(file: string): Readable {
+  if (!file.endsWith(".zst"))
+    return createReadStream(file, { encoding: "utf8" });
+  const unzip = createZstdDecompress();
+  // pipeline forwards a read error to the decompressor and closes both ends together.
+  pipeline(createReadStream(file), unzip, () => {});
+  return unzip;
+}
 export async function jsonLines<T>(
   file: string,
   parse: (line: string) => T | null,
   signal?: AbortSignal,
 ): Promise<T[]> {
   const out: T[] = [];
-  const stream = createReadStream(file, { encoding: "utf8" });
+  const stream = openLog(file);
   const reader = createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const line of reader) {
@@ -67,8 +78,11 @@ export async function jsonLines<T>(
     if (
       (e as NodeJS.ErrnoException).code !== "ENOENT" &&
       (e as NodeJS.ErrnoException).code !== "EACCES"
-    )
+    ) {
+      if (file.endsWith(".zst") && !(e as NodeJS.ErrnoException).syscall)
+        throw new UnreadableLog(`${file}: ${String(e)}`, { cause: e });
       throw e;
+    }
   } finally {
     reader.close();
     stream.destroy();
@@ -81,68 +95,6 @@ export async function readJson(file: string): Promise<unknown> {
   } catch {
     return null;
   }
-}
-interface Cache<T> {
-  version: string;
-  files: Record<
-    string,
-    { size: number; mtime: number; related?: number; records: T[] }
-  >;
-}
-export async function cached<T>(
-  files: string[],
-  cacheFile: string,
-  version: string,
-  parse: (f: string) => Promise<T[]>,
-  rescan: boolean,
-  signal?: AbortSignal,
-  progress?: (done: number, total: number) => void,
-  related?: (f: string) => Promise<number>,
-): Promise<T[]> {
-  const previous = rescan
-    ? null
-    : ((await readJson(cacheFile)) as Cache<T> | null);
-  const cache =
-      previous?.version === version &&
-      previous.files &&
-      typeof previous.files === "object"
-        ? previous
-        : null,
-    next: Cache<T> = { version, files: Object.create(null) },
-    records: T[] = [];
-  let done = 0;
-  for (const f of files) {
-    cancelled(signal);
-    try {
-      const stat = await fs.stat(f),
-        extra = related ? await related(f) : undefined,
-        hit = cache?.files[f];
-      const entry =
-        hit &&
-        Array.isArray(hit.records) &&
-        hit.size === stat.size &&
-        hit.mtime === stat.mtimeMs &&
-        hit.related === extra
-          ? hit
-          : {
-              size: stat.size,
-              mtime: stat.mtimeMs,
-              related: extra,
-              records: await parse(f),
-            };
-      next.files[f] = entry;
-      for (const record of entry.records) records.push(record);
-    } catch (e) {
-      cancelled(signal);
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    }
-    done++;
-    if (done % 25 === 0 || done === files.length)
-      progress?.(done, files.length);
-  }
-  cancelled(signal);
-  await atomicWrite(cacheFile, next);
-  return records;
 }
 export type SqlRow = Record<
   string,

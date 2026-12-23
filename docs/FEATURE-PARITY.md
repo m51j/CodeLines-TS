@@ -39,7 +39,7 @@ Implementation map for the legacy application. “Verified” refers to the chec
 | Today refresh, historic no-shrink, missing-day retention | Daily recorder | Explicit historical retention test |
 | Refresh AI after scan setting | App scan completion flow | Desktop UI post-scan test |
 | Claude JSONL discovery/subagents, normalization, dedupe/raw | AI Claude scanner/aggregator | All 685 synthetic records + deduplicated/raw golden payloads |
-| Codex active/archived rollouts and re-emits | Codex adapter | Synthetic rollout/archive/cache tests |
+| Codex active/archived rollouts and re-emits | Codex adapter | Synthetic rollout/archive/compression/cache tests |
 | Antigravity IDE, Antigravity and agy SQLite/protobuf | Variant adapters + protobuf decoder | Synthetic DB/blob test for every variant |
 | ZCode | Read-only SQLite model_usage mapping | SQLite fixture and packaged node:sqlite test |
 | opencode and Kilo Code | Separate SQLite roots, common mapping | Per-variant reasoning/free/recorded-cost fixtures |
@@ -48,7 +48,7 @@ Implementation map for the legacy application. “Verified” refers to the chec
 | Hermes | Per-session usage and actual/estimate cost precedence | SQLite zero/estimate/unknown/call-count fixture |
 | LM Studio | Selected-generation steps, fallback time/model, known zero | JSON version selection fixture |
 | Malformed records and independently failing sources | Per-record and per-agent isolation/statuses | JSON/SQL tests and builder statuses |
-| Incremental/full rescan/cache versions | `ai/io.ts` and builder | Cache reuse/tamper/full-rescan fixtures |
+| Incremental/full rescan/cache versions | `ai/cache.ts`, `ai/archive.ts` and builder | Cache reuse/tamper/full-rescan fixtures |
 | Agent enable flags, extra Claude roots, UTC, auto-refresh | Settings and builder contracts | Builder/desktop settings tests |
 | Cache-inclusive real totals, recorded/list/unknown/partial cost | Typed vectors and frozen rates | Golden payloads + cost tests |
 | All/per-agent report navigation and range/group filters | Shared Reports + report selectors | Report selector invariants; desktop tabs/filters |

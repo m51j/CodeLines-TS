@@ -27,6 +27,7 @@ import {
 } from "../shared/persisted";
 import { finishGit } from "../domain/history";
 import { gitTotals } from "../domain/history";
+import { importLegacyUsage } from "../ai/archive";
 const object = z.record(z.string(), z.unknown());
 export function parseSettings(value: unknown): Settings {
   const o = object.parse(value);
@@ -320,6 +321,16 @@ export class Store {
     );
     if (bytes.every((b) => !b))
       throw new Error("No legacy CodeLines data was found.");
+    // Separate from the settings fingerprint: data imported before the archive
+    // existed can still hold usage whose logs have since been deleted.
+    const recovered = await importLegacyUsage(
+      path.join(legacy, "AgentUsage", "cache"),
+      path.join(this.directory, "ai-usage", "cache"),
+    );
+    if (recovered)
+      this.warnings.push(
+        `Recovered ${recovered.toLocaleString("en-US")} AI usage records whose logs were deleted. Refresh AI usage to include them.`,
+      );
     const hash = createHash("sha256");
     for (const b of bytes) if (b) hash.update(b);
     const fingerprint = hash.digest("hex");
