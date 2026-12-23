@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.1 — 2026-12-23
+
+Download the Windows x64 [installer](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.1/CodeLines-Setup-1.4.1.exe), [portable app](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.1/CodeLines-1.4.1-portable.exe) or [SHA256SUMS.txt](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.1/SHA256SUMS.txt). Installed copies from 1.2.0 onward can update automatically. Portable copies show a **Download** button. The Windows executables are unsigned.
+
 ### AI usage
 
 - Read the Codex sessions that Codex compresses to `.jsonl.zst` about a week after their last use. They were skipped, so Codex totals covered only recent days.
@@ -9,6 +13,10 @@
 - **Import legacy CodeLines data** also recovers AI usage whose logs were deleted since the original app last read them, even if the import was run before.
 - Store the usage cache line by line. A single cache document stopped loading at 512 MB, after which Claude Code usage could not be refreshed. Existing caches are converted on the first refresh.
 - Fix Claude Code usage failing with "Maximum call stack size exceeded" once a history reaches about 500,000 requests.
+
+### Security
+
+- Update `es-toolkit`, which the charts use, to 1.54.0 for [GHSA-mc5p-3gj7-h877](https://github.com/advisories/GHSA-mc5p-3gj7-h877), and the build-time `plist` package to 5.0.1 for [GHSA-rwwr-mcmf-whxp](https://github.com/advisories/GHSA-rwwr-mcmf-whxp).
 
 ## 1.4.0 — 2026-12-19
 
