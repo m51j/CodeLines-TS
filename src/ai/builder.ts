@@ -2,7 +2,8 @@ import path from "node:path";
 import type { AiOptions, AiResult } from "../shared/contracts";
 import { adapters, type AgentEnvironment } from "./adapters";
 import { agentLabels } from "../shared/agents";
-import { walk, cached, jsonLines, exists } from "./io";
+import { walk, jsonLines, exists } from "./io";
+import { cached, hasHistory } from "./cache";
 import { parseClaudeLine } from "./claude";
 import {
   activeMinutes,
@@ -40,7 +41,10 @@ export async function buildAi(
       records: 0,
       elapsed: 0,
     });
-  else if (!(await Promise.all(roots.map(exists))).some(Boolean))
+  else if (
+    !(await Promise.all(roots.map(exists))).some(Boolean) &&
+    !(await hasHistory(env.cache, "claude"))
+  )
     result.agents.push({
       id: "claude",
       label: agentLabels.claude,
@@ -62,16 +66,16 @@ export async function buildAi(
           ).flat(),
         ),
       ].sort();
-      const records = await cached(
-        files,
-        path.join(env.cache, "claude.json"),
-        "ts-claude-2",
-        (f) => jsonLines(f, parseClaudeLine, signal),
+      const records = await cached(files, {
+        directory: env.cache,
+        id: "claude",
+        version: "ts-claude-2",
+        parse: (f) => jsonLines(f, parseClaudeLine, signal),
         rescan,
         signal,
-        (done, total) =>
+        progress: (done, total) =>
           progress?.("Reading Claude Code transcripts", done, total),
-      );
+      });
       result.claude = aggregateClaude(
         records,
         options.useUtc,
@@ -114,7 +118,11 @@ export async function buildAi(
       });
       continue;
     }
-    if (!(await adapter.detect())) {
+    // An uninstalled agent keeps the usage that was already read from it.
+    if (
+      !(await adapter.detect()) &&
+      !(await hasHistory(env.cache, adapter.id))
+    ) {
       result.agents.push({
         id: adapter.id,
         label: adapter.label,

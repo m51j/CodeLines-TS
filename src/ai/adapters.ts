@@ -14,7 +14,6 @@ import {
   exists,
   list,
   walk,
-  cached,
   jsonLines,
   readJson,
   withDb,
@@ -22,6 +21,7 @@ import {
   hasTable,
   sqlText,
 } from "./io";
+import { cached, remembered } from "./cache";
 import { cancelled } from "../services/scanner";
 import { protobuf, pbSub, pbInt, pbStr, uriToPath } from "./protobuf";
 export interface AgentEnvironment {
@@ -310,31 +310,31 @@ function fileAdapter(
         await Promise.all((Array.isArray(root) ? root : [root]).map(exists))
       ).some(Boolean),
     load: async (rescan, signal) =>
-      cached(
-        await files(signal),
-        path.join(env.cache, id + ".json"),
-        "ts-1.1",
-        (f) => parse(f, signal),
+      cached(await files(signal), {
+        directory: env.cache,
+        id,
+        version: "ts-1.1",
+        parse: (f) => parse(f, signal),
         rescan,
         signal,
-        undefined,
-        id === "cline"
-          ? async (f) => {
-              try {
-                return (
-                  await fs.stat(
-                    path.join(
-                      path.dirname(f),
-                      path.basename(path.dirname(f)) + ".json",
-                    ),
-                  )
-                ).mtimeMs;
-              } catch {
-                return 0;
+        related:
+          id === "cline"
+            ? async (f) => {
+                try {
+                  return (
+                    await fs.stat(
+                      path.join(
+                        path.dirname(f),
+                        path.basename(path.dirname(f)) + ".json",
+                      ),
+                    )
+                  ).mtimeMs;
+                } catch {
+                  return 0;
+                }
               }
-            }
-          : undefined,
-      ),
+            : undefined,
+      }),
   };
 }
 function sqlAdapter(
@@ -354,9 +354,10 @@ function sqlAdapter(
     detect: () => exists(file),
     load: async (_rescan, signal) => {
       cancelled(signal);
-      return (await exists(file))
-        ? withDb(file, env.temp, (db) => read(db, signal))
+      const live = (await exists(file))
+        ? await withDb(file, env.temp, (db) => read(db, signal))
         : [];
+      return remembered(live, env.cache, id, signal);
     },
   };
 }
@@ -376,7 +377,8 @@ export function adapters(env: AgentEnvironment): Adapter[] {
             ["sessions", "archived_sessions"].map((d) =>
               walk(
                 home(".codex", d),
-                (n) => n.startsWith("rollout-") && n.endsWith(".jsonl"),
+                // Codex compresses rollouts to .jsonl.zst about a week after their last use.
+                (n) => /^rollout-.*\.jsonl(\.zst)?$/.test(n),
                 signal,
               ),
             ),
@@ -624,7 +626,7 @@ function antigravity(
           cancelled(signal);
         }
       }
-      return conversations.flatMap((c) =>
+      const live = conversations.flatMap((c) =>
         c.calls.map((x) => ({
           ...x.record,
           model:
@@ -633,6 +635,7 @@ function antigravity(
             `unnamed model #${x.enumId}`,
         })),
       );
+      return remembered(live, env.cache, id, signal);
     },
   };
 }

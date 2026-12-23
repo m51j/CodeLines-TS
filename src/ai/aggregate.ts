@@ -200,7 +200,8 @@ export function fromClaude(records: ClaudeRecord[]): AgentRecord[] {
       if (!previous || r.output > previous.output) byRequest.set(r.request, r);
     }
   }
-  ordered.push(...byRequest.values());
+  // Spreading into push overflows the worker's stack at about 500,000 requests.
+  for (const r of byRequest.values()) ordered.push(r);
   return ordered.map((r) =>
     record({
       ...r,

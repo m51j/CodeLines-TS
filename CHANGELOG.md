@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### AI usage
+
+- Read the Codex sessions that Codex compresses to `.jsonl.zst` about a week after their last use. They were skipped, so Codex totals covered only recent days.
+- Keep usage after an agent deletes its logs, as Claude Code does after 30 days by default. Records already read move to a permanent archive, and logs that still exist are never counted twice. This also covers conversations deleted from agent databases and agents that were uninstalled.
+- **Import legacy CodeLines data** also recovers AI usage whose logs were deleted since the original app last read them, even if the import was run before.
+- Store the usage cache line by line. A single cache document stopped loading at 512 MB, after which Claude Code usage could not be refreshed. Existing caches are converted on the first refresh.
+- Fix Claude Code usage failing with "Maximum call stack size exceeded" once a history reaches about 500,000 requests.
+
 ## 1.4.0 — 2026-12-19
 
 Download the Windows x64 [installer](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.0/CodeLines-Setup-1.4.0.exe), [portable app](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.0/CodeLines-1.4.0-portable.exe) or [SHA256SUMS.txt](https://github.com/m51j/CodeLines-TS/releases/download/v1.4.0/SHA256SUMS.txt). Installed copies from 1.2.0 onward can update automatically. Portable copies show a **Download** button. The Windows executables are unsigned.

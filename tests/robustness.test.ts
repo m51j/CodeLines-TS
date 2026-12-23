@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import type { DailyLog } from "../src/shared/contracts";
-import { aggregateAgents, aggregateClaude } from "../src/ai/aggregate";
+import {
+  aggregateAgents,
+  aggregateClaude,
+  fromClaude,
+} from "../src/ai/aggregate";
 import { record, type ClaudeRecord } from "../src/ai/model";
 import { claudeCost } from "../src/ai/pricing";
 import { protobuf, pbInt } from "../src/ai/protobuf";
@@ -45,6 +49,14 @@ describe("AI robustness", () => {
       "claude",
     );
     expect(model.sessions[0].v[6]).toBeCloseTo(expected, 10);
+  });
+  it("combines more Claude requests than fit in one call's arguments", () => {
+    const one = claude("claude-haiku-4-5", "", 1),
+      records = Array.from({ length: 300_000 }, (_, i) => ({
+        ...one,
+        request: String(i),
+      }));
+    expect(fromClaude(records)).toHaveLength(records.length);
   });
   it("drops implausible timestamps instead of failing the whole report", () => {
     const good = record({ ts: at, input: 10, session: "s", request: "1" });

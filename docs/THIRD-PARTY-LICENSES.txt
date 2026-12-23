@@ -1073,7 +1073,7 @@ SOFTWARE.
 
 
 ========================================================================
-node_modules/es-toolkit @ 1.52.0
+node_modules/es-toolkit @ 1.54.0
 Declared license: MIT
 
 LICENSE

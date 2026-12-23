@@ -140,7 +140,7 @@ describe("every registered agent adapter", () => {
       session: "s",
       cwd: "C:\\proj",
     });
-    const cache = path.join(env.cache, "codex.json");
+    const cache = path.join(env.cache, "codex.jsonl");
     await fs.writeFile(
       cache,
       (await fs.readFile(cache, "utf8")).replaceAll("gpt-5", "cached-model"),
